@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Virtual Phone Numbers</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Virtual Phone Number Service</h1>
+            <p>Get your own virtual phone number and receive SMS messages</p>
+        </header>
+
+        <div class="section" id="select-section">
+            <h2>Step 1: Choose Your Number</h2>
+            <button id="load-numbers" class="btn btn-primary">Load Available Numbers</button>
+            <div id="numbers-list" class="numbers-grid"></div>
+        </div>
+
+        <div class="section" id="active-section" style="display:none;">
+            <h2>Your Active Number</h2>
+            <div id="active-number" class="active-number"></div>
+            <button id="refresh-messages" class="btn btn-secondary">Refresh Messages</button>
+            <div id="messages-container" class="messages-list"></div>
+        </div>
+    </div>
+
+    <script>
+        let selectedNumber = null;
+
+        document.getElementById('load-numbers').addEventListener('click', async () => {
+            const btn = document.getElementById('load-numbers');
+            btn.disabled = true;
+            btn.textContent = 'Loading...';
+
+            try {
+                const response = await fetch('/get_available_numbers');
+                const data = await response.json();
+
+                if (data.success) {
+                    const container = document.getElementById('numbers-list');
+                    container.innerHTML = '';
+                    
+                    data.numbers.forEach(num => {
+                        const card = document.createElement('div');
+                        card.className = 'number-card';
+                        card.innerHTML = `
+                            <div class="number">${num.number}</div>
+                            <button class="btn btn-select" onclick="selectNumber('${num.number}')">Select</button>
+                        `;
+                        container.appendChild(card);
+                    });
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Failed to load numbers: ' + error);
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Reload Numbers';
+        });
+
+        async function selectNumber(number) {
+            if (!confirm(`Purchase number ${number}?`)) return;
+
+            try {
+                const response = await fetch('/purchase_number', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({phone_number: number, user_id: 'user_' + Date.now()})
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    selectedNumber = number;
+                    document.getElementById('select-section').style.display = 'none';
+                    document.getElementById('active-section').style.display = 'block';
+                    document.getElementById('active-number').innerHTML = `<h3>${number}</h3><p>Your number is active and ready to receive SMS</p>`;
+                    loadMessages();
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Failed to purchase number: ' + error);
+            }
+        }
+
+        async function loadMessages() {
+            if (!selectedNumber) return;
+
+            try {
+                const response = await fetch(`/get_messages/${encodeURIComponent(selectedNumber)}`);
+                const data = await response.json();
+
+                const container = document.getElementById('messages-container');
+                if (data.messages.length === 0) {
+                    container.innerHTML = '<p class="no-messages">No messages yet. Send an SMS to your number to see it here!</p>';
+                } else {
+                    container.innerHTML = data.messages.map(msg => `
+                        <div class="message-card">
+                            <div class="message-from">From: ${msg.from}</div>
+                            <div class="message-body">${msg.body}</div>
+                            <div class="message-time">${new Date(msg.time).toLocaleString()}</div>
+                        </div>
+                    `).join('');
+                }
+            } catch (error) {
+                console.error('Failed to load messages:', error);
+            }
+        }
+
+        document.getElementById('refresh-messages').addEventListener('click', loadMessages);
+
+        // Auto-refresh messages every 5 seconds
+        setInterval(() => {
+            if (selectedNumber) loadMessages();
+        }, 5000);
+    </script>
+</body>
+</html>
